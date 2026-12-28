@@ -39,6 +39,9 @@ public class BookingService {
     public BookingResponse create(CreateBookingRequest request) {
         validateBookingTime(request.startTime(), request.endTime());
         Room room = roomRepository.findById(request.roomId()).orElseThrow(RoomNotFoundException::new);
+        if (request.attendees() > room.getCapacity()) {
+            throw new AttendeesExceedCapacityException();
+        }
         Booking booking = Booking.create(
                 room.getId(),
                 request.booker(),

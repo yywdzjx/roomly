@@ -228,6 +228,120 @@ class CreateBookingApiTest {
         assertEquals(1, countBookings());
     }
 
+    @Test
+    void acceptsAttendeesWithinCapacity() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        Map<String, Object> one = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        one.put("attendees", 1);
+        postBooking(one)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attendees").value(1));
+
+        Map<String, Object> full = validPayload(roomId, "2026-12-29T10:00:00", "2026-12-29T11:00:00");
+        full.put("attendees", 8);
+        postBooking(full)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.attendees").value(8));
+    }
+
+    @Test
+    void rejectsAttendeesExceedingCapacity() throws Exception {
+        long roomId = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        Map<String, Object> payload = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        payload.put("attendees", 5);
+
+        postBooking(payload)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("ATTENDEES_EXCEED_CAPACITY"))
+                .andExpect(jsonPath("$.detail").value("参会人数超过会议室容量"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+        assertEquals(0, countBookings());
+    }
+
+    @Test
+    void validatesRequiredFieldsAndLengths() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertFieldError(payloadWithout(roomId, "booker"), "booker", "预约人不能为空");
+        assertFieldError(payloadWith(roomId, "booker", "   "), "booker", "预约人不能为空");
+        assertFieldError(payloadWith(roomId, "booker", "a".repeat(101)), "booker", "预约人不能超过 100 字");
+        assertFieldError(payloadWithout(roomId, "purpose"), "purpose", "会议主题不能为空");
+        assertFieldError(payloadWith(roomId, "purpose", "   "), "purpose", "会议主题不能为空");
+        assertFieldError(payloadWith(roomId, "purpose", "a".repeat(101)), "purpose", "会议主题不能超过 100 字");
+        assertFieldError(payloadWithout(roomId, "attendees"), "attendees", "参会人数不能为空");
+        assertFieldError(payloadWith(roomId, "attendees", 0), "attendees", "参会人数至少为 1");
+        assertFieldError(payloadWith(roomId, "attendees", -1), "attendees", "参会人数至少为 1");
+        assertFieldError(payloadWithout(roomId, "roomId"), "roomId", "会议室不能为空");
+        assertFieldError(payloadWithout(roomId, "startTime"), "startTime", "开始时间不能为空");
+        assertFieldError(payloadWithout(roomId, "endTime"), "endTime", "结束时间不能为空");
+        assertEquals(0, countBookings());
+
+        Map<String, Object> atLimit = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        atLimit.put("booker", "a".repeat(100));
+        atLimit.put("purpose", "a".repeat(100));
+        postBooking(atLimit)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.booker").value("a".repeat(100)))
+                .andExpect(jsonPath("$.purpose").value("a".repeat(100)));
+    }
+
+    @Test
+    void rejectsMalformedRequestBody() throws Exception {
+        mockMvc.perform(post("/api/bookings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roomId\": 1,"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value("请求体格式不正确"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        assertRejectedAsValidationFailed(validPayloadWithRaw(roomId, "attendees", "abc"));
+        assertRejectedAsValidationFailed(
+                validPayloadWithRaw(roomId, "startTime", "2026-12-29 09:00:00"));
+        assertEquals(0, countBookings());
+    }
+
+    private void assertFieldError(Map<String, Object> payload, String field, String message) throws Exception {
+        postBooking(payload)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"))
+                .andExpect(jsonPath("$.fields." + field).value(message));
+    }
+
+    private void assertRejectedAsValidationFailed(String rawJson) throws Exception {
+        mockMvc.perform(post("/api/bookings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(rawJson))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+    }
+
+    private Map<String, Object> payloadWithout(long roomId, String field) {
+        Map<String, Object> payload = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        payload.remove(field);
+        return payload;
+    }
+
+    private Map<String, Object> payloadWith(long roomId, String field, Object value) {
+        Map<String, Object> payload = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        payload.put(field, value);
+        return payload;
+    }
+
+    private String validPayloadWithRaw(long roomId, String field, String rawValue) throws Exception {
+        Map<String, Object> payload = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        payload.put(field, rawValue);
+        return objectMapper.writeValueAsString(payload);
+    }
+
     private void assertInvalidTime(Map<String, Object> payload, String detail) throws Exception {
         postBooking(payload)
                 .andExpect(status().isBadRequest())

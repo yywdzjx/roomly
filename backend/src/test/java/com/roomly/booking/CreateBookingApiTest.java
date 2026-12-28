@@ -329,6 +329,124 @@ class CreateBookingApiTest {
         assertEquals(0, countBookings());
     }
 
+    @Test
+    void rejectsPartiallyOverlappingConfirmedBookingWithConflictSlots() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(roomId, "李雷", "早会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+
+        postBooking(validPayload(roomId, "2026-12-29T09:30:00", "2026-12-29T10:30:00"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("BOOKING_CONFLICT"))
+                .andExpect(jsonPath("$.detail").value("所选时间段与已有预约冲突"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"))
+                .andExpect(jsonPath("$.conflicts", hasSize(1)))
+                .andExpect(jsonPath("$.conflicts[0].startTime").value("2026-12-29T09:00:00"))
+                .andExpect(jsonPath("$.conflicts[0].endTime").value("2026-12-29T10:00:00"))
+                .andExpect(jsonPath("$.conflicts[0].bookingId").doesNotExist());
+        assertEquals(1, countBookings());
+    }
+
+    @Test
+    void rejectsBookingContainingOrContainedByConfirmedBooking() throws Exception {
+        long container = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long contained = insertRoom("5F-501", 12, "5F 中庭", null, true);
+        insertBooking(container, "李雷", "十点的会", 4,
+                "2026-12-29T10:00:00", "2026-12-29T11:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+        insertBooking(contained, "王芳", "长会", 6,
+                "2026-12-29T09:00:00", "2026-12-29T12:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+
+        postBooking(validPayload(container, "2026-12-29T09:00:00", "2026-12-29T11:00:00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKING_CONFLICT"))
+                .andExpect(jsonPath("$.conflicts", hasSize(1)))
+                .andExpect(jsonPath("$.conflicts[0].startTime").value("2026-12-29T10:00:00"))
+                .andExpect(jsonPath("$.conflicts[0].endTime").value("2026-12-29T11:00:00"));
+
+        postBooking(validPayload(contained, "2026-12-29T10:00:00", "2026-12-29T11:00:00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKING_CONFLICT"))
+                .andExpect(jsonPath("$.conflicts", hasSize(1)))
+                .andExpect(jsonPath("$.conflicts[0].startTime").value("2026-12-29T09:00:00"))
+                .andExpect(jsonPath("$.conflicts[0].endTime").value("2026-12-29T12:00:00"));
+
+        assertEquals(2, countBookings());
+    }
+
+    @Test
+    void listsAllConflictingSlotsInStartOrder() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(roomId, "李雷", "十点半", 2,
+                "2026-12-29T10:30:00", "2026-12-29T11:30:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+        insertBooking(roomId, "张伟", "八点半", 4,
+                "2026-12-29T08:30:00", "2026-12-29T09:30:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+        insertBooking(roomId, "王芳", "九点半", 4,
+                "2026-12-29T09:30:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+        insertBooking(roomId, "韩梅梅", "已取消", 2,
+                "2026-12-29T09:00:00", "2026-12-29T09:15:00", "CANCELLED",
+                "2026-12-20T10:00:00", "2026-12-20T11:00:00");
+
+        postBooking(validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T11:00:00"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKING_CONFLICT"))
+                .andExpect(jsonPath("$.conflicts", hasSize(3)))
+                .andExpect(jsonPath("$.conflicts[0].startTime").value("2026-12-29T08:30:00"))
+                .andExpect(jsonPath("$.conflicts[0].endTime").value("2026-12-29T09:30:00"))
+                .andExpect(jsonPath("$.conflicts[1].startTime").value("2026-12-29T09:30:00"))
+                .andExpect(jsonPath("$.conflicts[1].endTime").value("2026-12-29T10:00:00"))
+                .andExpect(jsonPath("$.conflicts[2].startTime").value("2026-12-29T10:30:00"))
+                .andExpect(jsonPath("$.conflicts[2].endTime").value("2026-12-29T11:30:00"));
+        assertEquals(4, countBookings());
+    }
+
+    @Test
+    void allowsBackToBackBookingsAgainstConfirmedBooking() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(roomId, "李雷", "早会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+
+        postBooking(validPayload(roomId, "2026-12-29T10:00:00", "2026-12-29T11:00:00"))
+                .andExpect(status().isCreated());
+        postBooking(validPayload(roomId, "2026-12-29T08:00:00", "2026-12-29T09:00:00"))
+                .andExpect(status().isCreated());
+        assertEquals(3, countBookings());
+    }
+
+    @Test
+    void ignoresCancelledBookingsWhenDetectingConflicts() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(roomId, "李雷", "已取消的会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CANCELLED",
+                "2026-12-20T10:00:00", "2026-12-20T11:00:00");
+
+        postBooking(validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        assertEquals(2, countBookings());
+    }
+
+    @Test
+    void ignoresOtherRoomsWhenDetectingConflicts() throws Exception {
+        long roomA = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long roomB = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        insertBooking(roomA, "李雷", "隔壁的会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+
+        postBooking(validPayload(roomB, "2026-12-29T09:00:00", "2026-12-29T10:00:00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.roomId").value(roomB));
+        assertEquals(2, countBookings());
+    }
+
     private void assertFieldError(Map<String, Object> payload, String field, String message) throws Exception {
         postBooking(payload)
                 .andExpect(status().isBadRequest())

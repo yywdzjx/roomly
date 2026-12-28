@@ -20,7 +20,10 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ProblemDetail> handleApiException(ApiException ex, HttpServletRequest request) {
-        return problem(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
+        ProblemDetail problem = buildProblem(ex.getStatus(), ex.getMessage(), request);
+        problem.setProperty("code", ex.getCode());
+        ex.getExtensions().forEach(problem::setProperty);
+        return toResponse(problem);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

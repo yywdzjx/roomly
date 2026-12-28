@@ -45,6 +45,14 @@ public class BookingService {
         if (request.attendees() > room.getCapacity()) {
             throw new AttendeesExceedCapacityException();
         }
+        List<Booking> conflicts = bookingRepository.findOverlapping(
+                List.of(room.getId()), BookingStatus.CONFIRMED, request.startTime(), request.endTime());
+        if (!conflicts.isEmpty()) {
+            List<TimeSlotResponse> slots = conflicts.stream()
+                    .map(booking -> new TimeSlotResponse(booking.getStartTime(), booking.getEndTime()))
+                    .toList();
+            throw new BookingConflictException(slots);
+        }
         Booking booking = Booking.create(
                 room.getId(),
                 request.booker(),

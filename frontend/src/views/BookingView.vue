@@ -8,6 +8,9 @@ import RoomTimeline from '../components/RoomTimeline.vue'
 const selectedDate = ref(dayjs().format('YYYY-MM-DD'))
 const rooms = ref([])
 const bookingsByRoom = reactive({})
+const timelineLoading = ref(false)
+const roomsError = ref('')
+const bookingErrors = reactive({})
 
 const query = reactive({ start: undefined, end: undefined, minCapacity: null })
 const querying = ref(false)
@@ -30,14 +33,29 @@ function formatRange(slot) {
 }
 
 async function loadTimeline() {
-  const { data } = await listRooms()
-  rooms.value = data
-  await Promise.all(
-    rooms.value.map(async (room) => {
-      const response = await listRoomBookings(room.id, selectedDate.value)
-      bookingsByRoom[room.id] = response.data
-    })
-  )
+  timelineLoading.value = true
+  roomsError.value = ''
+  Object.keys(bookingErrors).forEach((key) => delete bookingErrors[key])
+  try {
+    const { data } = await listRooms()
+    rooms.value = data
+    await Promise.all(
+      rooms.value.map(async (room) => {
+        try {
+          const response = await listRoomBookings(room.id, selectedDate.value)
+          bookingsByRoom[room.id] = response.data
+        } catch (error) {
+          bookingsByRoom[room.id] = []
+          bookingErrors[room.id] = error?.detail || '加载当日预约失败'
+        }
+      })
+    )
+  } catch (error) {
+    rooms.value = []
+    roomsError.value = error?.detail || '加载会议室失败'
+  } finally {
+    timelineLoading.value = false
+  }
 }
 
 async function submitQuery() {
@@ -79,18 +97,39 @@ watch(selectedDate, loadTimeline)
       />
     </template>
 
-    <div
-      v-for="room in rooms"
-      :key="room.id"
-      class="room-schedule"
-      :data-testid="`room-schedule-${room.id}`"
-    >
-      <div class="room-schedule-header">
-        <span class="room-name">{{ room.name }}</span>
-        <span class="room-meta">容量 {{ room.capacity }} 人 · {{ room.location }}</span>
-      </div>
-      <RoomTimeline :bookings="bookingsByRoom[room.id] || []" />
+    <a-alert
+      v-if="roomsError"
+      type="error"
+      :message="roomsError"
+      show-icon
+      class="rooms-error"
+    />
+
+    <div v-if="timelineLoading" class="timeline-loading" data-testid="timeline-loading">
+      <a-spin size="small" />
+      <span>加载中…</span>
     </div>
+    <a-empty
+      v-else-if="!roomsError && rooms.length === 0"
+      description="暂无启用会议室"
+    />
+    <template v-else>
+      <div
+        v-for="room in rooms"
+        :key="room.id"
+        class="room-schedule"
+        :data-testid="`room-schedule-${room.id}`"
+      >
+        <div class="room-schedule-header">
+          <span class="room-name">{{ room.name }}</span>
+          <span class="room-meta">容量 {{ room.capacity }} 人 · {{ room.location }}</span>
+        </div>
+        <RoomTimeline :bookings="bookingsByRoom[room.id] || []" />
+        <div v-if="bookingErrors[room.id]" class="timeline-error">
+          {{ bookingErrors[room.id] }}
+        </div>
+      </div>
+    </template>
   </a-card>
 
   <a-card title="查询可用会议室" class="availability-card">
@@ -142,30 +181,36 @@ watch(selectedDate, loadTimeline)
       class="query-error"
     />
 
-    <div v-if="availability" class="availability-list">
-      <div
-        v-for="item in availability.rooms"
-        :key="item.room.id"
-        class="availability-item"
-        data-testid="availability-room"
-      >
-        <div class="availability-header">
-          <span class="room-name">{{ item.room.name }}</span>
-          <span class="room-meta">容量 {{ item.room.capacity }} 人 · {{ item.room.location }}</span>
-          <a-tag :color="item.available ? 'green' : 'red'" data-testid="availability-status">
-            {{ item.available ? '可用' : '不可用' }}
-          </a-tag>
-        </div>
-        <div v-if="!item.available" class="conflicts">
-          <span class="conflicts-label">冲突时段：</span>
-          <a-tag
-            v-for="(slot, index) in item.conflicts"
-            :key="index"
-            color="orange"
-            data-testid="conflict-slot"
-          >
-            {{ formatRange(slot) }}
-          </a-tag>
+    <div v-if="availability" class="availability-results">
+      <a-empty
+        v-if="availability.rooms.length === 0"
+        description="没有满足条件的会议室"
+      />
+      <div v-else class="availability-list">
+        <div
+          v-for="item in availability.rooms"
+          :key="item.room.id"
+          class="availability-item"
+          data-testid="availability-room"
+        >
+          <div class="availability-header">
+            <span class="room-name">{{ item.room.name }}</span>
+            <span class="room-meta">容量 {{ item.room.capacity }} 人 · {{ item.room.location }}</span>
+            <a-tag :color="item.available ? 'green' : 'red'" data-testid="availability-status">
+              {{ item.available ? '可用' : '不可用' }}
+            </a-tag>
+          </div>
+          <div v-if="!item.available" class="conflicts">
+            <span class="conflicts-label">冲突时段：</span>
+            <a-tag
+              v-for="(slot, index) in item.conflicts"
+              :key="index"
+              color="orange"
+              data-testid="conflict-slot"
+            >
+              {{ formatRange(slot) }}
+            </a-tag>
+          </div>
         </div>
       </div>
     </div>
@@ -177,8 +222,27 @@ watch(selectedDate, loadTimeline)
   margin-top: 16px;
 }
 
+.rooms-error {
+  margin-bottom: 12px;
+}
+
+.timeline-loading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 24px 0;
+  color: #8c8c8c;
+  justify-content: center;
+}
+
 .room-schedule + .room-schedule {
   margin-top: 16px;
+}
+
+.timeline-error {
+  margin-top: 6px;
+  color: #ff4d4f;
+  font-size: 12px;
 }
 
 .room-schedule-header {

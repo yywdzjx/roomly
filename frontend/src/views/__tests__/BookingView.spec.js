@@ -304,4 +304,117 @@ describe('预订页', () => {
 
     expect(wrapper.find('.query-error').text()).toContain('网络异常，请稍后重试')
   })
+
+  it('加载中显示加载状态，完成后进入空状态', async () => {
+    let resolveRooms
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return new Promise((resolve) => {
+          resolveRooms = resolve
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="timeline-loading"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('暂无启用会议室')
+
+    resolveRooms({ data: [] })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="timeline-loading"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('暂无启用会议室')
+  })
+
+  it('没有启用会议室时显示空状态且不请求当日预约', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(http.get).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('暂无启用会议室')
+  })
+
+  it('加载启用会议室失败时显示错误原因', async () => {
+    http.get.mockRejectedValueOnce({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      detail: '网络异常，请稍后重试',
+      fields: {},
+      conflicts: []
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.rooms-error').text()).toContain('网络异常，请稍后重试')
+    expect(wrapper.text()).not.toContain('暂无启用会议室')
+  })
+
+  it('某房当日预约加载失败时显示原因且不影响其他会议室', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [confirmedBooking()] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.reject({
+          status: 500,
+          code: 'UNKNOWN_ERROR',
+          detail: '服务器开小差了',
+          fields: {},
+          conflicts: []
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="room-schedule-1"]').text()).toContain('周会')
+    expect(wrapper.find('[data-testid="room-schedule-2"]').text()).toContain('服务器开小差了')
+    expect(wrapper.find('.rooms-error').exists()).toBe(false)
+  })
+
+  it('查询结果没有满足条件的会议室时显示空状态', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/availability') {
+        return Promise.resolve({
+          data: {
+            start: '2026-12-29T09:00:00',
+            end: '2026-12-29T10:00:00',
+            rooms: []
+          }
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    wrapper.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '09:00')
+    wrapper.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '10:00')
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="availability-room"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('没有满足条件的会议室')
+  })
 })

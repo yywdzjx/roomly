@@ -13,6 +13,7 @@ vi.mock('../../api/http.js', () => ({
 }))
 
 import http from '../../api/http.js'
+import BookingCreateModal from '../../components/BookingCreateModal.vue'
 import BookingView from '../BookingView.vue'
 
 const roomA = {
@@ -416,5 +417,62 @@ describe('预订页', () => {
 
     expect(wrapper.findAll('[data-testid="availability-room"]')).toHaveLength(0)
     expect(wrapper.text()).toContain('没有满足条件的会议室')
+  })
+
+  it('在预订弹窗提交预约：发送正确请求体、关闭弹窗并刷新时间轴', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const created = confirmedBooking({
+      id: 31,
+      booker: '张伟',
+      purpose: '项目评审',
+      attendees: 5,
+      startTime: `${today}T09:00:00`,
+      endTime: `${today}T10:00:00`
+    })
+    let roomOneBookingCalls = 0
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        roomOneBookingCalls += 1
+        return Promise.resolve({ data: roomOneBookingCalls === 1 ? [] : [created] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+    http.post.mockResolvedValue({ data: created })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="room-schedule-1"] [data-testid="open-booking"]').trigger('click')
+    await flushPromises()
+    const modal = wrapper.find('.ant-modal')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('预订 3F-301')
+
+    await wrapper.find('#booking-booker').setValue('张伟')
+    await wrapper.find('#booking-purpose').setValue('项目评审')
+    await wrapper.find('#booking-attendees').setValue('5')
+    const modalComponent = wrapper.findComponent(BookingCreateModal)
+    modalComponent.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '09:00')
+    modalComponent.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '10:00')
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(http.post).toHaveBeenCalledWith('/bookings', {
+      roomId: 1,
+      booker: '张伟',
+      purpose: '项目评审',
+      attendees: 5,
+      startTime: `${today}T09:00:00`,
+      endTime: `${today}T10:00:00`
+    })
+    expect(wrapper.find('.ant-modal').exists()).toBe(false)
+    expect(roomOneBookingCalls).toBe(2)
+    expect(wrapper.find('[data-testid="room-schedule-1"]').text()).toContain('项目评审')
   })
 })

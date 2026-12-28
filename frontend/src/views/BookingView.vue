@@ -3,6 +3,7 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { listRooms } from '../api/rooms'
 import { listRoomBookings, queryAvailability } from '../api/bookings'
+import BookingCreateModal from '../components/BookingCreateModal.vue'
 import RoomTimeline from '../components/RoomTimeline.vue'
 
 const selectedDate = ref(dayjs().format('YYYY-MM-DD'))
@@ -16,6 +17,9 @@ const query = reactive({ start: undefined, end: undefined, minCapacity: null })
 const querying = ref(false)
 const queryError = ref('')
 const availability = ref(null)
+
+const bookingModalOpen = ref(false)
+const bookingRoom = ref(null)
 
 const timeOptions = []
 for (let minutes = 8 * 60; minutes <= 20 * 60; minutes += 15) {
@@ -81,6 +85,20 @@ async function submitQuery() {
   }
 }
 
+function openBooking(room) {
+  bookingRoom.value = room
+  bookingModalOpen.value = true
+}
+
+function closeBookingModal() {
+  bookingModalOpen.value = false
+}
+
+async function handleBookingCreated() {
+  bookingModalOpen.value = false
+  await loadTimeline()
+}
+
 onMounted(loadTimeline)
 watch(selectedDate, loadTimeline)
 </script>
@@ -123,6 +141,12 @@ watch(selectedDate, loadTimeline)
         <div class="room-schedule-header">
           <span class="room-name">{{ room.name }}</span>
           <span class="room-meta">容量 {{ room.capacity }} 人 · {{ room.location }}</span>
+          <a-button
+            size="small"
+            type="primary"
+            data-testid="open-booking"
+            @click="openBooking(room)"
+          >预订</a-button>
         </div>
         <RoomTimeline :bookings="bookingsByRoom[room.id] || []" />
         <div v-if="bookingErrors[room.id]" class="timeline-error">
@@ -215,6 +239,15 @@ watch(selectedDate, loadTimeline)
       </div>
     </div>
   </a-card>
+
+  <BookingCreateModal
+    v-if="bookingModalOpen"
+    :open="bookingModalOpen"
+    :room="bookingRoom"
+    :date="selectedDate"
+    @cancel="closeBookingModal"
+    @created="handleBookingCreated"
+  />
 </template>
 
 <style scoped>

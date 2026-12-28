@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { listRooms } from '../api/rooms'
 import { listRoomBookings } from '../api/bookings'
@@ -21,10 +21,21 @@ async function loadTimeline() {
 }
 
 onMounted(loadTimeline)
+watch(selectedDate, loadTimeline)
 </script>
 
 <template>
   <a-card title="预订" class="booking-card">
+    <template #extra>
+      <a-date-picker
+        ref="datePicker"
+        v-model:value="selectedDate"
+        value-format="YYYY-MM-DD"
+        :allow-clear="false"
+        data-testid="booking-date"
+      />
+    </template>
+
     <div
       v-for="room in rooms"
       :key="room.id"

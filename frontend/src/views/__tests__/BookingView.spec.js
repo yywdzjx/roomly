@@ -112,4 +112,47 @@ describe('预订页', () => {
     expect(roomTwo.exists()).toBe(true)
     expect(roomTwo.findAll('[data-testid="booking-block"]')).toHaveLength(0)
   })
+
+  it('默认加载今天，切换日期后重新请求各启用会议室当日预约并刷新时间轴', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    http.get.mockImplementation((url, config) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        if (config.params.date === '2026-12-30') {
+          return Promise.resolve({
+            data: [
+              confirmedBooking({
+                id: 21,
+                purpose: '次日评审',
+                startTime: '2026-12-30T15:00:00',
+                endTime: '2026-12-30T16:00:00'
+              })
+            ]
+          })
+        }
+        return Promise.resolve({ data: [confirmedBooking()] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(http.get).toHaveBeenCalledWith('/rooms/1/bookings', { params: { date: today } })
+    expect(wrapper.find('[data-testid="room-schedule-1"]').text()).toContain('周会')
+
+    wrapper.findComponent({ ref: 'datePicker' }).vm.$emit('update:value', '2026-12-30')
+    await flushPromises()
+
+    expect(http.get).toHaveBeenCalledWith('/rooms/1/bookings', { params: { date: '2026-12-30' } })
+    expect(http.get).toHaveBeenCalledWith('/rooms/2/bookings', { params: { date: '2026-12-30' } })
+    const roomOne = wrapper.find('[data-testid="room-schedule-1"]')
+    expect(roomOne.text()).toContain('次日评审')
+    expect(roomOne.text()).not.toContain('周会')
+  })
 })

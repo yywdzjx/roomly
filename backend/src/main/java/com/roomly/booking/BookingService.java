@@ -4,6 +4,7 @@ import com.roomly.booking.dto.AvailabilityResponse;
 import com.roomly.booking.dto.BookingResponse;
 import com.roomly.booking.dto.RoomAvailabilityResponse;
 import com.roomly.booking.dto.TimeSlotResponse;
+import com.roomly.common.ApiException;
 import com.roomly.room.Room;
 import com.roomly.room.RoomNotFoundException;
 import com.roomly.room.RoomRepository;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +47,10 @@ public class BookingService {
     @Transactional(readOnly = true)
     public AvailabilityResponse availability(LocalDateTime start, LocalDateTime end, Integer minCapacity) {
         validateAvailabilityRange(start, end);
+        if (minCapacity != null && minCapacity < 1) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "最低参会人数必须为正整数");
+        }
         int minimum = minCapacity == null ? 1 : minCapacity;
         List<Room> candidateRooms = roomRepository
                 .findByActiveTrueAndCapacityGreaterThanEqualOrderByIdAsc(minimum);

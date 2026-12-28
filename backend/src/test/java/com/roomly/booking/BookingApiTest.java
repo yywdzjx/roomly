@@ -411,6 +411,45 @@ class BookingApiTest {
         }
     }
 
+    @Test
+    void rejectsNonPositiveMinCapacity() throws Exception {
+        for (String minCapacity : new String[] {"0", "-1"}) {
+            mockMvc.perform(get("/api/rooms/availability")
+                            .param("start", "2026-12-29T09:00:00")
+                            .param("end", "2026-12-29T10:00:00")
+                            .param("minCapacity", minCapacity))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.detail").value("最低参会人数必须为正整数"))
+                    .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+        }
+    }
+
+    @Test
+    void rejectsNonNumericMinCapacity() throws Exception {
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00")
+                        .param("minCapacity", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+    }
+
+    @Test
+    void returnsEmptyRoomsWhenMinCapacityExceedsAllCapacities() throws Exception {
+        insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00")
+                        .param("minCapacity", "9"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(0)));
+    }
+
     private long insertRoom(String name, int capacity, String location, String description, boolean active) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {

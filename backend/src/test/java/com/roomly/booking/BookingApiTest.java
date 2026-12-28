@@ -150,6 +150,50 @@ class BookingApiTest {
         }
     }
 
+    @Test
+    void listsActiveRoomsMeetingMinCapacityForFreeSlot() throws Exception {
+        insertRoom("2F-201", 2, "2F 西侧", null, true);
+        long small = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        long medium = insertRoom("3F-301", 8, "3F 东侧", "靠窗，有白板", true);
+        insertRoom("5F-501", 12, "5F 中庭", null, false);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00")
+                        .param("minCapacity", "4"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.start").value("2026-12-29T09:00:00"))
+                .andExpect(jsonPath("$.end").value("2026-12-29T10:00:00"))
+                .andExpect(jsonPath("$.rooms", hasSize(2)))
+                .andExpect(jsonPath("$.rooms[0].room.id").value(small))
+                .andExpect(jsonPath("$.rooms[0].room.name").value("3F-302"))
+                .andExpect(jsonPath("$.rooms[0].room.capacity").value(4))
+                .andExpect(jsonPath("$.rooms[0].room.location").value("3F 东侧"))
+                .andExpect(jsonPath("$.rooms[0].room.description").value(nullValue()))
+                .andExpect(jsonPath("$.rooms[0].room.active").value(true))
+                .andExpect(jsonPath("$.rooms[0].available").value(true))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(0)))
+                .andExpect(jsonPath("$.rooms[1].room.id").value(medium))
+                .andExpect(jsonPath("$.rooms[1].room.name").value("3F-301"))
+                .andExpect(jsonPath("$.rooms[1].room.capacity").value(8))
+                .andExpect(jsonPath("$.rooms[1].available").value(true))
+                .andExpect(jsonPath("$.rooms[1].conflicts", hasSize(0)));
+    }
+
+    @Test
+    void defaultsMinCapacityToOneWhenOmitted() throws Exception {
+        long onePerson = insertRoom("A-101", 1, "1F 大厅", null, true);
+        long twelve = insertRoom("5F-501", 12, "5F 中庭", null, true);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(2)))
+                .andExpect(jsonPath("$.rooms[0].room.id").value(onePerson))
+                .andExpect(jsonPath("$.rooms[1].room.id").value(twelve));
+    }
+
     private long insertRoom(String name, int capacity, String location, String description, boolean active) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {

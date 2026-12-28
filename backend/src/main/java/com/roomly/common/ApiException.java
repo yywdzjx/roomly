@@ -1,5 +1,6 @@
 package com.roomly.common;
 
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 
 public class ApiException extends RuntimeException {
@@ -19,5 +20,9 @@ public class ApiException extends RuntimeException {
 
     public String getCode() {
         return code;
+    }
+
+    public Map<String, Object> getExtensions() {
+        return Map.of();
     }
 }

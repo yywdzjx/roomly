@@ -11,3 +11,7 @@ export function queryAvailability({ start, end, minCapacity } = {}) {
   }
   return http.get('/rooms/availability', { params })
 }
+
+export function createBooking(payload) {
+  return http.post('/bookings', payload)
+}

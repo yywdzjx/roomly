@@ -557,4 +557,42 @@ describe('预订页', () => {
     expect(items[0].find('[data-testid="conflict-slot"]').text()).toContain('09:00–10:00')
     expect(items[1].find('[data-testid="availability-status"]').text()).toBe('可用')
   })
+
+  it('下单弹窗必填项未填时提示且不发送请求', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="room-schedule-1"] [data-testid="open-booking"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(http.post).not.toHaveBeenCalled()
+    const modal = wrapper.find('.ant-modal')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('请填写预约人')
+    expect(modal.text()).toContain('请填写会议主题')
+    expect(modal.text()).toContain('请填写参会人数')
+    expect(modal.text()).toContain('请选择开始时间和结束时间')
+
+    await wrapper.find('#booking-booker').setValue('王芳')
+    await wrapper.find('#booking-purpose').setValue('周会')
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(http.post).not.toHaveBeenCalled()
+    expect(wrapper.find('.ant-modal').text()).toContain('请填写参会人数')
+    expect(wrapper.find('.ant-modal').text()).not.toContain('请填写预约人')
+    expect(wrapper.find('.ant-modal').text()).not.toContain('请填写会议主题')
+  })
 })

@@ -3,6 +3,7 @@ package com.roomly.booking;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -18,7 +19,14 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -445,6 +453,62 @@ class CreateBookingApiTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.roomId").value(roomB));
         assertEquals(2, countBookings());
+    }
+
+    @Test
+    void concurrentRequestsForSameRoomAndSlotYieldExactlyOneConfirmedBooking() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        Map<String, Object> first = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        Map<String, Object> second = validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00");
+        second.put("booker", "李雷");
+        String firstJson = objectMapper.writeValueAsString(first);
+        String secondJson = objectMapper.writeValueAsString(second);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Callable<MvcResult> firstTask = () -> {
+            ready.countDown();
+            go.await();
+            return mockMvc.perform(post("/api/bookings")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(firstJson))
+                    .andReturn();
+        };
+        Callable<MvcResult> secondTask = () -> {
+            ready.countDown();
+            go.await();
+            return mockMvc.perform(post("/api/bookings")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(secondJson))
+                    .andReturn();
+        };
+        Future<MvcResult> firstFuture = pool.submit(firstTask);
+        Future<MvcResult> secondFuture = pool.submit(secondTask);
+        try {
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            MvcResult firstResult = firstFuture.get(15, TimeUnit.SECONDS);
+            MvcResult secondResult = secondFuture.get(15, TimeUnit.SECONDS);
+
+            List<Integer> statuses = List.of(
+                    firstResult.getResponse().getStatus(),
+                    secondResult.getResponse().getStatus());
+            assertTrue(statuses.containsAll(List.of(201, 409)), "statuses were " + statuses);
+            MvcResult conflictResult = firstResult.getResponse().getStatus() == 409
+                    ? firstResult
+                    : secondResult;
+            assertEquals(
+                    "BOOKING_CONFLICT",
+                    objectMapper.readTree(conflictResult.getResponse().getContentAsString())
+                            .get("code")
+                            .asText());
+            assertEquals(1, countBookings());
+            assertEquals(1, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM booking WHERE status = 'CONFIRMED'", Integer.class));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private void assertFieldError(Map<String, Object> payload, String field, String message) throws Exception {

@@ -38,7 +38,7 @@ public class BookingService {
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
         validateBookingTime(request.startTime(), request.endTime());
-        Room room = roomRepository.findById(request.roomId()).orElseThrow(RoomNotFoundException::new);
+        Room room = roomRepository.findByIdForUpdate(request.roomId()).orElseThrow(RoomNotFoundException::new);
         if (!room.isActive()) {
             throw new RoomInactiveException();
         }

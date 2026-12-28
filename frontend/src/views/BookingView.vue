@@ -41,8 +41,13 @@ async function loadTimeline() {
 }
 
 async function submitQuery() {
-  querying.value = true
   queryError.value = ''
+  if (!query.start || !query.end) {
+    queryError.value = '请选择开始时间和结束时间'
+    availability.value = null
+    return
+  }
+  querying.value = true
   try {
     const { data } = await queryAvailability({
       start: `${selectedDate.value}T${query.start}:00`,

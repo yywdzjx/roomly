@@ -232,4 +232,76 @@ describe('预订页', () => {
     expect(lastParams.end).toBe(`${today}T11:00:00`)
     expect(lastParams).not.toHaveProperty('minCapacity')
   })
+
+  it('未选择开始或结束时间时提示且不发查询请求', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    expect(http.get).not.toHaveBeenCalledWith('/rooms/availability', expect.anything())
+    expect(wrapper.find('.query-error').text()).toContain('请选择开始时间和结束时间')
+  })
+
+  it('可用性查询被拒或请求失败时回显原因', async () => {
+    let availabilityError = {
+      status: 400,
+      code: 'INVALID_BOOKING_TIME',
+      detail: '开始时间必须早于结束时间',
+      fields: {},
+      conflicts: []
+    }
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/availability') {
+        return Promise.reject(availabilityError)
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    wrapper.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '10:00')
+    wrapper.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '09:00')
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    expect(http.get).toHaveBeenCalledWith('/rooms/availability', {
+      params: expect.objectContaining({
+        start: expect.stringContaining('T10:00:00'),
+        end: expect.stringContaining('T09:00:00')
+      })
+    })
+    expect(wrapper.find('.query-error').exists()).toBe(true)
+    expect(wrapper.find('.query-error').text()).toContain('开始时间必须早于结束时间')
+
+    availabilityError = {
+      status: 0,
+      code: 'NETWORK_ERROR',
+      detail: '网络异常，请稍后重试',
+      fields: {},
+      conflicts: []
+    }
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.query-error').text()).toContain('网络异常，请稍后重试')
+  })
 })

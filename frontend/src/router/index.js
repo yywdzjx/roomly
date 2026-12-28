@@ -1,15 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/HomeView.vue'
+import PlaceholderView from '../views/PlaceholderView.vue'
+import RoomsView from '../views/RoomsView.vue'
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    {
-      path: '/',
-      name: 'home',
-      component: HomeView
-    }
-  ]
-})
+export const routes = [
+  { path: '/', name: 'overview', component: PlaceholderView, meta: { title: '概览' } },
+  { path: '/booking', name: 'booking', component: PlaceholderView, meta: { title: '预订' } },
+  { path: '/bookings', name: 'my-bookings', component: PlaceholderView, meta: { title: '我的预约' } },
+  { path: '/rooms', name: 'rooms', component: RoomsView },
+  { path: '/stats', name: 'stats', component: PlaceholderView, meta: { title: '统计' } }
+]
 
-export default router
+export function createAppRouter(history = createWebHistory()) {
+  return createRouter({ history, routes })
+}
+
+export default createAppRouter()

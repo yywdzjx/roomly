@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,7 +61,7 @@ public class BookingService {
                 request.attendees(),
                 request.startTime(),
                 request.endTime(),
-                LocalDateTime.now(clock));
+                LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
         return BookingResponse.from(bookingRepository.save(booking), room.getName());
     }
 

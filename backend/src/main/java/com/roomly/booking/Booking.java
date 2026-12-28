@@ -49,6 +49,26 @@ public class Booking {
     protected Booking() {
     }
 
+    public static Booking create(
+            Long roomId,
+            String booker,
+            String purpose,
+            int attendees,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            LocalDateTime createdAt) {
+        Booking booking = new Booking();
+        booking.roomId = roomId;
+        booking.booker = booker;
+        booking.purpose = purpose;
+        booking.attendees = attendees;
+        booking.startTime = startTime;
+        booking.endTime = endTime;
+        booking.status = BookingStatus.CONFIRMED;
+        booking.createdAt = createdAt;
+        return booking;
+    }
+
     public Long getId() {
         return id;
     }

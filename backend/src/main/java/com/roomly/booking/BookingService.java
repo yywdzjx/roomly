@@ -2,6 +2,7 @@ package com.roomly.booking;
 
 import com.roomly.booking.dto.AvailabilityResponse;
 import com.roomly.booking.dto.BookingResponse;
+import com.roomly.booking.dto.CreateBookingRequest;
 import com.roomly.booking.dto.RoomAvailabilityResponse;
 import com.roomly.booking.dto.TimeSlotResponse;
 import com.roomly.common.ApiException;
@@ -9,6 +10,7 @@ import com.roomly.room.Room;
 import com.roomly.room.RoomNotFoundException;
 import com.roomly.room.RoomRepository;
 import com.roomly.room.dto.RoomResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -25,10 +27,26 @@ public class BookingService {
 
     private final BookingRepository bookingRepository;
     private final RoomRepository roomRepository;
+    private final Clock clock;
 
-    public BookingService(BookingRepository bookingRepository, RoomRepository roomRepository) {
+    public BookingService(BookingRepository bookingRepository, RoomRepository roomRepository, Clock clock) {
         this.bookingRepository = bookingRepository;
         this.roomRepository = roomRepository;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public BookingResponse create(CreateBookingRequest request) {
+        Room room = roomRepository.findById(request.roomId()).orElseThrow(RoomNotFoundException::new);
+        Booking booking = Booking.create(
+                room.getId(),
+                request.booker(),
+                request.purpose(),
+                request.attendees(),
+                request.startTime(),
+                request.endTime(),
+                LocalDateTime.now(clock));
+        return BookingResponse.from(bookingRepository.save(booking), room.getName());
     }
 
     @Transactional(readOnly = true)

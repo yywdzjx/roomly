@@ -1,0 +1,124 @@
+package com.roomly.booking;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class BookingApiTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void cleanDatabase() {
+        jdbc.update("DELETE FROM booking");
+        jdbc.update("DELETE FROM room");
+    }
+
+    @Test
+    void listsAllBookingsOfRoomOnDateOrderedByStartTimeThenId() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", "靠窗，有白板", true);
+        long cancelled = insertBooking(roomId, "王芳", "周会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CANCELLED",
+                "2026-12-19T10:00:00", "2026-12-19T12:00:00");
+        long firstAtEleven = insertBooking(roomId, "李雷", "一对一", 2,
+                "2026-12-29T11:00:00", "2026-12-29T12:00:00", "CONFIRMED",
+                "2026-12-19T11:00:00", null);
+        long secondAtEleven = insertBooking(roomId, "韩梅梅", "面试", 2,
+                "2026-12-29T11:00:00", "2026-12-29T12:00:00", "CONFIRMED",
+                "2026-12-19T11:30:00", null);
+        long afternoon = insertBooking(roomId, "张伟", "项目评审", 6,
+                "2026-12-29T14:00:00", "2026-12-29T15:00:00", "CONFIRMED",
+                "2026-12-20T10:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/{id}/bookings", roomId).param("date", "2026-12-29"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(4)))
+                .andExpect(jsonPath("$[0].id").value(cancelled))
+                .andExpect(jsonPath("$[0].roomId").value(roomId))
+                .andExpect(jsonPath("$[0].roomName").value("3F-301"))
+                .andExpect(jsonPath("$[0].booker").value("王芳"))
+                .andExpect(jsonPath("$[0].purpose").value("周会"))
+                .andExpect(jsonPath("$[0].attendees").value(4))
+                .andExpect(jsonPath("$[0].startTime").value("2026-12-29T09:00:00"))
+                .andExpect(jsonPath("$[0].endTime").value("2026-12-29T10:00:00"))
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$[0].createdAt").value("2026-12-19T10:00:00"))
+                .andExpect(jsonPath("$[0].cancelledAt").value("2026-12-19T12:00:00"))
+                .andExpect(jsonPath("$[1].id").value(firstAtEleven))
+                .andExpect(jsonPath("$[1].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$[2].id").value(secondAtEleven))
+                .andExpect(jsonPath("$[2].cancelledAt").value(nullValue()))
+                .andExpect(jsonPath("$[3].id").value(afternoon));
+    }
+
+    private long insertRoom(String name, int capacity, String location, String description, boolean active) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO room (name, capacity, location, description, active) VALUES (?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, name);
+            ps.setInt(2, capacity);
+            ps.setString(3, location);
+            ps.setString(4, description);
+            ps.setBoolean(5, active);
+            return ps;
+        }, keyHolder);
+        return keyHolder.getKey().longValue();
+    }
+
+    private long insertBooking(
+            long roomId,
+            String booker,
+            String purpose,
+            int attendees,
+            String startTime,
+            String endTime,
+            String status,
+            String createdAt,
+            String cancelledAt) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO booking (room_id, booker, purpose, attendees, start_time, end_time, "
+                            + "status, created_at, cancelled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, roomId);
+            ps.setString(2, booker);
+            ps.setString(3, purpose);
+            ps.setInt(4, attendees);
+            ps.setTimestamp(5, Timestamp.valueOf(LocalDateTime.parse(startTime)));
+            ps.setTimestamp(6, Timestamp.valueOf(LocalDateTime.parse(endTime)));
+            ps.setString(7, status);
+            ps.setTimestamp(8, Timestamp.valueOf(LocalDateTime.parse(createdAt)));
+            ps.setTimestamp(9, cancelledAt == null ? null : Timestamp.valueOf(LocalDateTime.parse(cancelledAt)));
+            return ps;
+        }, keyHolder);
+        return keyHolder.getKey().longValue();
+    }
+}

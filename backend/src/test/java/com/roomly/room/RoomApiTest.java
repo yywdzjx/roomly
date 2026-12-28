@@ -37,6 +37,7 @@ class RoomApiTest {
 
     @BeforeEach
     void cleanRooms() {
+        jdbc.update("DELETE FROM booking");
         jdbc.update("DELETE FROM room");
     }
 

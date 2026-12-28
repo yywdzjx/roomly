@@ -475,4 +475,86 @@ describe('预订页', () => {
     expect(roomOneBookingCalls).toBe(2)
     expect(wrapper.find('[data-testid="room-schedule-1"]').text()).toContain('项目评审')
   })
+
+  it('下单成功后按相同条件刷新已展示的可用性查询结果', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    const created = confirmedBooking({
+      id: 32,
+      startTime: `${today}T09:00:00`,
+      endTime: `${today}T10:00:00`
+    })
+    let availabilityCalls = 0
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/availability') {
+        availabilityCalls += 1
+        if (availabilityCalls === 1) {
+          return Promise.resolve({
+            data: {
+              start: `${today}T09:00:00`,
+              end: `${today}T10:00:00`,
+              rooms: [
+                { room: roomA, available: true, conflicts: [] },
+                { room: roomB, available: true, conflicts: [] }
+              ]
+            }
+          })
+        }
+        return Promise.resolve({
+          data: {
+            start: `${today}T09:00:00`,
+            end: `${today}T10:00:00`,
+            rooms: [
+              {
+                room: roomA,
+                available: false,
+                conflicts: [{ startTime: `${today}T09:00:00`, endTime: `${today}T10:00:00` }]
+              },
+              { room: roomB, available: true, conflicts: [] }
+            ]
+          }
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+    http.post.mockResolvedValue({ data: created })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    wrapper.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '09:00')
+    wrapper.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '10:00')
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+    expect(
+      wrapper.findAll('[data-testid="availability-room"]')[0].find('[data-testid="availability-status"]').text()
+    ).toBe('可用')
+
+    await wrapper.find('[data-testid="room-schedule-1"] [data-testid="open-booking"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('#booking-booker').setValue('王芳')
+    await wrapper.find('#booking-purpose').setValue('周会')
+    await wrapper.find('#booking-attendees').setValue('4')
+    const modalComponent = wrapper.findComponent(BookingCreateModal)
+    modalComponent.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '09:00')
+    modalComponent.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '10:00')
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+
+    expect(availabilityCalls).toBe(2)
+    const availabilityRequests = http.get.mock.calls.filter(([url]) => url === '/rooms/availability')
+    expect(availabilityRequests[1][1]).toEqual(availabilityRequests[0][1])
+    const items = wrapper.findAll('[data-testid="availability-room"]')
+    expect(items[0].find('[data-testid="availability-status"]').text()).toBe('不可用')
+    expect(items[0].find('[data-testid="conflict-slot"]').text()).toContain('09:00–10:00')
+    expect(items[1].find('[data-testid="availability-status"]').text()).toBe('可用')
+  })
 })

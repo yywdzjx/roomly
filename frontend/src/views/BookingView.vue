@@ -17,6 +17,7 @@ const query = reactive({ start: undefined, end: undefined, minCapacity: null })
 const querying = ref(false)
 const queryError = ref('')
 const availability = ref(null)
+const lastAvailabilityQuery = ref(null)
 
 const bookingModalOpen = ref(false)
 const bookingRoom = ref(null)
@@ -67,15 +68,23 @@ async function submitQuery() {
   if (!query.start || !query.end) {
     queryError.value = '请选择开始时间和结束时间'
     availability.value = null
+    lastAvailabilityQuery.value = null
     return
   }
+  const params = {
+    start: `${selectedDate.value}T${query.start}:00`,
+    end: `${selectedDate.value}T${query.end}:00`,
+    minCapacity: query.minCapacity
+  }
+  lastAvailabilityQuery.value = params
+  await runAvailabilityQuery(params)
+}
+
+async function runAvailabilityQuery(params) {
   querying.value = true
+  queryError.value = ''
   try {
-    const { data } = await queryAvailability({
-      start: `${selectedDate.value}T${query.start}:00`,
-      end: `${selectedDate.value}T${query.end}:00`,
-      minCapacity: query.minCapacity
-    })
+    const { data } = await queryAvailability(params)
     availability.value = data
   } catch (error) {
     availability.value = null
@@ -97,6 +106,9 @@ function closeBookingModal() {
 async function handleBookingCreated() {
   bookingModalOpen.value = false
   await loadTimeline()
+  if (lastAvailabilityQuery.value) {
+    await runAvailabilityQuery(lastAvailabilityQuery.value)
+  }
 }
 
 onMounted(loadTimeline)

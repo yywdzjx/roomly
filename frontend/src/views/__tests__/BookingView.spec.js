@@ -652,4 +652,56 @@ describe('预订页', () => {
     expect(slots[1].text()).toContain('10:30–11:00')
     expect(roomOneCalls).toBe(1)
   })
+
+  it('其它错误码提示服务端原因，字段校验错误回显到对应字段', async () => {
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+    let rejection = {
+      status: 400,
+      code: 'ATTENDEES_EXCEED_CAPACITY',
+      detail: '参会人数超过会议室容量',
+      fields: {},
+      conflicts: []
+    }
+    http.post.mockImplementation(() => Promise.reject(rejection))
+
+    const wrapper = mountView()
+    await flushPromises()
+    await openBookingAndSubmit(wrapper, { attendees: '9' })
+
+    expect(wrapper.find('.ant-modal').exists()).toBe(true)
+    expect(wrapper.find('.ant-modal').text()).toContain('参会人数超过会议室容量')
+
+    rejection = {
+      status: 409,
+      code: 'ROOM_INACTIVE',
+      detail: '会议室已停用，无法预约',
+      fields: {},
+      conflicts: []
+    }
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.ant-modal').text()).toContain('会议室已停用，无法预约')
+
+    rejection = {
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      detail: '请求参数校验失败',
+      fields: { purpose: '会议主题不能超过 100 字' },
+      conflicts: []
+    }
+    await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+    await flushPromises()
+    const modal = wrapper.find('.ant-modal')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('请求参数校验失败')
+    expect(modal.text()).toContain('会议主题不能超过 100 字')
+  })
 })

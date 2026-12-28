@@ -71,6 +71,7 @@ async function submit() {
     emit('created', data)
   } catch (error) {
     formError.value = error?.detail || '提交预约失败'
+    fieldErrors.value = error?.fields || {}
     conflicts.value = error?.conflicts || []
   } finally {
     saving.value = false

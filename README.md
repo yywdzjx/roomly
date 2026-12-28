@@ -44,4 +44,4 @@ M0 骨架已就绪：
 - `backend/` — Spring Boot 3.5.16 + Java 21 + Data JPA + Flyway + MySQL 8.4，`/api/health` 可用，2 个测试通过
 - `frontend/` — Vite + Vue 3 + Ant Design Vue 4 + Vue Router + Pinia，首页展示后端健康状态，1 个 Vitest 用例通过
 - CI：`.github/workflows/ci.yml`（后端 `mvn test`、前端 Vitest + build）
-- 下一步：M1 最小闭环（会议室 CRUD、可用性查询、预约创建/取消），先走 `/grill-with-docs` 对齐需求
+- 下一步：M1 需求已通过对齐（6 个页面：概览、预订、会议室详情、我的预约、会议室管理、统计）；术语见 `GLOSSARY.md`，关键决策见 `docs/adr/`；待 `/to-spec` 与 `/to-tickets` 拆单后进入实现

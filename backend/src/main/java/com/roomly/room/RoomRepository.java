@@ -7,6 +7,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     List<Room> findByActiveTrueOrderByIdAsc();
 
+    List<Room> findByActiveTrueAndCapacityGreaterThanEqualOrderByIdAsc(int minCapacity);
+
     boolean existsByName(String name);
 
     boolean existsByNameAndIdNot(String name, Long id);

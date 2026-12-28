@@ -199,6 +199,35 @@ class CreateBookingApiTest {
         assertEquals(3, countBookings());
     }
 
+    @Test
+    void rejectsStartAtOrBeforeCurrentMomentFromInjectedClock() throws Exception {
+        // Injected clock is fixed at 2026-12-28T10:00:00 Asia/Shanghai.
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-28T09:45:00", "2026-12-28T10:45:00"),
+                "开始时间必须晚于当前时刻");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-28T10:00:00", "2026-12-28T11:00:00"),
+                "开始时间必须晚于当前时刻");
+        postBooking(validPayload(roomId, "2026-12-28T10:15:00", "2026-12-28T11:15:00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.createdAt").value("2026-12-28T10:00:00"));
+    }
+
+    @Test
+    void allowsBookingUpToThirtyDaysAheadAndRejectsTheNextDay() throws Exception {
+        // Today from injected clock is 2026-12-28, so the last bookable day is 2027-01-27.
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        postBooking(validPayload(roomId, "2027-01-27T09:00:00", "2027-01-27T10:00:00"))
+                .andExpect(status().isCreated());
+        assertInvalidTime(
+                validPayload(roomId, "2027-01-28T09:00:00", "2027-01-28T10:00:00"),
+                "最多提前 30 天预约");
+        assertEquals(1, countBookings());
+    }
+
     private void assertInvalidTime(Map<String, Object> payload, String detail) throws Exception {
         postBooking(payload)
                 .andExpect(status().isBadRequest())

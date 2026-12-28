@@ -110,6 +110,13 @@ public class BookingService {
                 || end.toLocalTime().isAfter(BookingRules.OPENING_END)) {
             throw new InvalidBookingTimeException("预约时间必须在营业时段 08:00–20:00 内");
         }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!start.isAfter(now)) {
+            throw new InvalidBookingTimeException("开始时间必须晚于当前时刻");
+        }
+        if (start.toLocalDate().isAfter(now.toLocalDate().plusDays(BookingRules.MAX_ADVANCE_DAYS))) {
+            throw new InvalidBookingTimeException("最多提前 30 天预约");
+        }
     }
 
     private boolean isOnGrid(LocalDateTime time) {

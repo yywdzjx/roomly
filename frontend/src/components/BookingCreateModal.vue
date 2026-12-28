@@ -14,6 +14,7 @@ const form = reactive({ booker: '', purpose: '', attendees: null, start: undefin
 const saving = ref(false)
 const formError = ref('')
 const fieldErrors = ref({})
+const conflicts = ref([])
 
 const timeOptions = []
 for (let minutes = 8 * 60; minutes <= 20 * 60; minutes += 15) {
@@ -24,6 +25,10 @@ function formatClock(totalMinutes) {
   const hours = String(Math.floor(totalMinutes / 60)).padStart(2, '0')
   const minutes = String(totalMinutes % 60).padStart(2, '0')
   return `${hours}:${minutes}`
+}
+
+function formatRange(slot) {
+  return `${slot.startTime.slice(11, 16)}–${slot.endTime.slice(11, 16)}`
 }
 
 function validate() {
@@ -48,6 +53,7 @@ function validate() {
 
 async function submit() {
   formError.value = ''
+  conflicts.value = []
   fieldErrors.value = validate()
   if (Object.keys(fieldErrors.value).length > 0) {
     return
@@ -65,6 +71,7 @@ async function submit() {
     emit('created', data)
   } catch (error) {
     formError.value = error?.detail || '提交预约失败'
+    conflicts.value = error?.conflicts || []
   } finally {
     saving.value = false
   }
@@ -83,6 +90,17 @@ async function submit() {
     @cancel="emit('cancel')"
   >
     <a-alert v-if="formError" type="error" :message="formError" show-icon class="booking-form-error" />
+    <div v-if="conflicts.length > 0" class="booking-conflicts">
+      <span class="conflicts-label">冲突时段：</span>
+      <a-tag
+        v-for="(slot, index) in conflicts"
+        :key="index"
+        color="orange"
+        data-testid="booking-conflict-slot"
+      >
+        {{ formatRange(slot) }}
+      </a-tag>
+    </div>
     <a-form layout="vertical">
       <a-form-item
         label="预约人"
@@ -126,5 +144,14 @@ async function submit() {
 <style scoped>
 .booking-form-error {
   margin-bottom: 12px;
+}
+
+.booking-conflicts {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.conflicts-label {
+  color: #8c8c8c;
 }
 </style>

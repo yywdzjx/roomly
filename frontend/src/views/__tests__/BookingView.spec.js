@@ -66,6 +66,22 @@ function mountView() {
   return mount(BookingView, { global: { plugins: [Antd] } })
 }
 
+async function openBookingAndSubmit(
+  wrapper,
+  { booker = '王芳', purpose = '周会', attendees = '4', start = '09:00', end = '10:00' } = {}
+) {
+  await wrapper.find('[data-testid="room-schedule-1"] [data-testid="open-booking"]').trigger('click')
+  await flushPromises()
+  await wrapper.find('#booking-booker').setValue(booker)
+  await wrapper.find('#booking-purpose').setValue(purpose)
+  await wrapper.find('#booking-attendees').setValue(attendees)
+  const modalComponent = wrapper.findComponent(BookingCreateModal)
+  modalComponent.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', start)
+  modalComponent.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', end)
+  await wrapper.find('.ant-modal-footer .ant-btn-primary').trigger('click')
+  await flushPromises()
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
 })
@@ -594,5 +610,46 @@ describe('预订页', () => {
     expect(wrapper.find('.ant-modal').text()).toContain('请填写参会人数')
     expect(wrapper.find('.ant-modal').text()).not.toContain('请填写预约人')
     expect(wrapper.find('.ant-modal').text()).not.toContain('请填写会议主题')
+  })
+
+  it('时间冲突 409 时在弹窗内显示冲突时段且不关闭弹窗', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    let roomOneCalls = 0
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        roomOneCalls += 1
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+    http.post.mockRejectedValue({
+      status: 409,
+      code: 'BOOKING_CONFLICT',
+      detail: '所选时间段与已有预约冲突',
+      fields: {},
+      conflicts: [
+        { startTime: `${today}T09:30:00`, endTime: `${today}T10:00:00` },
+        { startTime: `${today}T10:30:00`, endTime: `${today}T11:00:00` }
+      ]
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    await openBookingAndSubmit(wrapper)
+
+    const modal = wrapper.find('.ant-modal')
+    expect(modal.exists()).toBe(true)
+    expect(modal.text()).toContain('所选时间段与已有预约冲突')
+    const slots = modal.findAll('[data-testid="booking-conflict-slot"]')
+    expect(slots).toHaveLength(2)
+    expect(slots[0].text()).toContain('09:30–10:00')
+    expect(slots[1].text()).toContain('10:30–11:00')
+    expect(roomOneCalls).toBe(1)
   })
 })

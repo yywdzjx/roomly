@@ -316,6 +316,101 @@ class BookingApiTest {
                 .andExpect(jsonPath("$.rooms[1].conflicts[0].endTime").value("2026-12-29T12:00:00"));
     }
 
+    @Test
+    void rejectsEmptyOrReversedAvailabilityRange() throws Exception {
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T09:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_BOOKING_TIME"))
+                .andExpect(jsonPath("$.detail").value("开始时间必须早于结束时间"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T10:00:00")
+                        .param("end", "2026-12-29T09:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_BOOKING_TIME"))
+                .andExpect(jsonPath("$.detail").value("开始时间必须早于结束时间"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+    }
+
+    @Test
+    void rejectsCrossDayAvailabilityRange() throws Exception {
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T23:00:00")
+                        .param("end", "2026-12-30T01:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_BOOKING_TIME"))
+                .andExpect(jsonPath("$.detail").value("开始与结束必须在同一自然日内"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T00:00:00")
+                        .param("end", "2026-12-30T00:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_BOOKING_TIME"))
+                .andExpect(jsonPath("$.detail").value("开始与结束必须在同一自然日内"));
+    }
+
+    @Test
+    void rejectsMissingAvailabilityParams() throws Exception {
+        mockMvc.perform(get("/api/rooms/availability").param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value("缺少必填参数 start"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+
+        mockMvc.perform(get("/api/rooms/availability").param("start", "2026-12-29T09:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value("缺少必填参数 end"));
+    }
+
+    @Test
+    void rejectsMalformedAvailabilityParams() throws Exception {
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29 09:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/availability"));
+    }
+
+    @Test
+    void allowsSameDayAvailabilityQueryOutsideOpeningHours() throws Exception {
+        long room = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        for (String[] range : new String[][] {
+                {"2026-12-29T07:00:00", "2026-12-29T07:30:00"},
+                {"2026-12-29T20:00:00", "2026-12-29T21:00:00"}}) {
+            mockMvc.perform(get("/api/rooms/availability")
+                            .param("start", range[0])
+                            .param("end", range[1]))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.start").value(range[0]))
+                    .andExpect(jsonPath("$.end").value(range[1]))
+                    .andExpect(jsonPath("$.rooms", hasSize(1)))
+                    .andExpect(jsonPath("$.rooms[0].room.id").value(room))
+                    .andExpect(jsonPath("$.rooms[0].available").value(true));
+        }
+    }
+
     private long insertRoom(String name, int capacity, String location, String description, boolean active) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {

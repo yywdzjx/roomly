@@ -8,6 +8,7 @@ import com.roomly.room.Room;
 import com.roomly.room.RoomNotFoundException;
 import com.roomly.room.RoomRepository;
 import com.roomly.room.dto.RoomResponse;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -43,6 +44,7 @@ public class BookingService {
 
     @Transactional(readOnly = true)
     public AvailabilityResponse availability(LocalDateTime start, LocalDateTime end, Integer minCapacity) {
+        validateAvailabilityRange(start, end);
         int minimum = minCapacity == null ? 1 : minCapacity;
         List<Room> candidateRooms = roomRepository
                 .findByActiveTrueAndCapacityGreaterThanEqualOrderByIdAsc(minimum);
@@ -57,6 +59,18 @@ public class BookingService {
                 })
                 .toList();
         return new AvailabilityResponse(start, end, rooms);
+    }
+
+    private void validateAvailabilityRange(LocalDateTime start, LocalDateTime end) {
+        if (!start.isBefore(end)) {
+            throw new InvalidBookingTimeException("开始时间必须早于结束时间");
+        }
+        if (!start.toLocalDate().equals(end.toLocalDate())) {
+            throw new InvalidBookingTimeException("开始与结束必须在同一自然日内");
+        }
+        if (Duration.between(start, end).compareTo(Duration.ofHours(24)) > 0) {
+            throw new InvalidBookingTimeException("查询区间不能超过 24 小时");
+        }
     }
 
     private Map<Long, List<TimeSlotResponse>> findConfirmedConflicts(

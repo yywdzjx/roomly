@@ -109,6 +109,59 @@ class CreateBookingApiTest {
                 .andExpect(jsonPath("$.rooms[0].conflicts[0].endTime").value("2026-12-29T10:00:00"));
     }
 
+    @Test
+    void acceptsMinimumAndMaximumDurationsOnFifteenMinuteGrid() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        postBooking(validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T09:15:00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startTime").value("2026-12-29T09:00:00"))
+                .andExpect(jsonPath("$.endTime").value("2026-12-29T09:15:00"));
+
+        postBooking(validPayload(roomId, "2026-12-29T11:00:00", "2026-12-29T15:00:00"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.startTime").value("2026-12-29T11:00:00"))
+                .andExpect(jsonPath("$.endTime").value("2026-12-29T15:00:00"));
+    }
+
+    @Test
+    void rejectsDurationsOutsideFifteenMinutesToFourHours() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T09:14:00"),
+                "预约时长不能少于 15 分钟");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T13:15:00"),
+                "预约时长不能超过 4 小时");
+        assertEquals(0, countBookings());
+    }
+
+    @Test
+    void rejectsTimesNotOnFifteenMinuteGrid() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T09:05:00", "2026-12-29T10:00:00"),
+                "开始时间必须落在 15 分钟格点上");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:05:00"),
+                "结束时间必须落在 15 分钟格点上");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T09:00:01", "2026-12-29T10:00:00"),
+                "开始时间必须落在 15 分钟格点上");
+        assertEquals(0, countBookings());
+    }
+
+    private void assertInvalidTime(Map<String, Object> payload, String detail) throws Exception {
+        postBooking(payload)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("INVALID_BOOKING_TIME"))
+                .andExpect(jsonPath("$.detail").value(detail))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+    }
+
     private Map<String, Object> validPayload(long roomId, String startTime, String endTime) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("roomId", roomId);

@@ -37,6 +37,7 @@ public class BookingService {
 
     @Transactional
     public BookingResponse create(CreateBookingRequest request) {
+        validateBookingTime(request.startTime(), request.endTime());
         Room room = roomRepository.findById(request.roomId()).orElseThrow(RoomNotFoundException::new);
         Booking booking = Booking.create(
                 room.getId(),
@@ -83,6 +84,28 @@ public class BookingService {
                 })
                 .toList();
         return new AvailabilityResponse(start, end, rooms);
+    }
+
+    private void validateBookingTime(LocalDateTime start, LocalDateTime end) {
+        Duration duration = Duration.between(start, end);
+        if (duration.compareTo(Duration.ofMinutes(BookingRules.MIN_DURATION_MINUTES)) < 0) {
+            throw new InvalidBookingTimeException("预约时长不能少于 15 分钟");
+        }
+        if (duration.compareTo(Duration.ofMinutes(BookingRules.MAX_DURATION_MINUTES)) > 0) {
+            throw new InvalidBookingTimeException("预约时长不能超过 4 小时");
+        }
+        if (!isOnGrid(start)) {
+            throw new InvalidBookingTimeException("开始时间必须落在 15 分钟格点上");
+        }
+        if (!isOnGrid(end)) {
+            throw new InvalidBookingTimeException("结束时间必须落在 15 分钟格点上");
+        }
+    }
+
+    private boolean isOnGrid(LocalDateTime time) {
+        return time.getSecond() == 0
+                && time.getNano() == 0
+                && time.getMinute() % BookingRules.SLOT_MINUTES == 0;
     }
 
     private void validateAvailabilityRange(LocalDateTime start, LocalDateTime end) {

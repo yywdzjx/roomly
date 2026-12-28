@@ -3,6 +3,7 @@ package com.roomly.booking;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -74,6 +75,79 @@ class BookingApiTest {
                 .andExpect(jsonPath("$[2].id").value(secondAtEleven))
                 .andExpect(jsonPath("$[2].cancelledAt").value(nullValue()))
                 .andExpect(jsonPath("$[3].id").value(afternoon));
+    }
+
+    @Test
+    void returnsOnlyBookingsOfRequestedRoomAndDate() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long otherRoomId = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        long target = insertBooking(roomId, "王芳", "周会", 4,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(roomId, "李雷", "前一天的会", 4,
+                "2026-12-28T09:00:00", "2026-12-28T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(roomId, "李雷", "后一天的会", 4,
+                "2026-12-30T09:00:00", "2026-12-30T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(otherRoomId, "张伟", "别的会议室", 2,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/{id}/bookings", roomId).param("date", "2026-12-29"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(target))
+                .andExpect(jsonPath("$[0].purpose").value("周会"));
+    }
+
+    @Test
+    void includesHistoricalBookingsOfInactiveRoom() throws Exception {
+        long roomId = insertRoom("5F-501", 12, "5F 中庭", null, false);
+        long booking = insertBooking(roomId, "王芳", "复盘会", 6,
+                "2026-12-20T14:00:00", "2026-12-20T16:00:00", "CONFIRMED",
+                "2026-12-19T09:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/{id}/bookings", roomId).param("date", "2026-12-20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(booking))
+                .andExpect(jsonPath("$[0].roomName").value("5F-501"));
+    }
+
+    @Test
+    void returnsProblemDetailWhenRoomMissing() throws Exception {
+        mockMvc.perform(get("/api/rooms/{id}/bookings", 999999).param("date", "2026-12-29"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("会议室不存在"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/999999/bookings"));
+    }
+
+    @Test
+    void rejectsMissingDate() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        mockMvc.perform(get("/api/rooms/{id}/bookings", roomId))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.detail").value("缺少必填参数 date"))
+                .andExpect(jsonPath("$.instance").value("/api/rooms/" + roomId + "/bookings"));
+    }
+
+    @Test
+    void rejectsMalformedDate() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        for (String date : new String[] {"2026-13-40", "2026/12/29", "not-a-date"}) {
+            mockMvc.perform(get("/api/rooms/{id}/bookings", roomId).param("date", date))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.instance").value("/api/rooms/" + roomId + "/bookings"));
+        }
     }
 
     private long insertRoom(String name, int capacity, String location, String description, boolean active) {

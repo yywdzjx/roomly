@@ -155,4 +155,81 @@ describe('预订页', () => {
     expect(roomOne.text()).toContain('次日评审')
     expect(roomOne.text()).not.toContain('周会')
   })
+
+  it('按时间段与最低参会人数查询可用会议室，展示可用状态与冲突时段', async () => {
+    const today = dayjs().format('YYYY-MM-DD')
+    http.get.mockImplementation((url) => {
+      if (url === '/rooms') {
+        return Promise.resolve({ data: [roomA, roomB] })
+      }
+      if (url === '/rooms/1/bookings') {
+        return Promise.resolve({ data: [confirmedBooking()] })
+      }
+      if (url === '/rooms/2/bookings') {
+        return Promise.resolve({ data: [] })
+      }
+      if (url === '/rooms/availability') {
+        return Promise.resolve({
+          data: {
+            start: '2026-12-29T09:00:00',
+            end: '2026-12-29T10:00:00',
+            rooms: [
+              {
+                room: roomA,
+                available: false,
+                conflicts: [
+                  { startTime: '2026-12-29T09:30:00', endTime: '2026-12-29T10:00:00' }
+                ]
+              },
+              { room: roomB, available: true, conflicts: [] }
+            ]
+          }
+        })
+      }
+      return Promise.reject(new Error(`unexpected GET ${url}`))
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    wrapper.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '09:00')
+    wrapper.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '10:00')
+    await wrapper.find('#min-capacity').setValue('4')
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    expect(http.get).toHaveBeenCalledWith('/rooms/availability', {
+      params: {
+        start: `${today}T09:00:00`,
+        end: `${today}T10:00:00`,
+        minCapacity: 4
+      }
+    })
+
+    const items = wrapper.findAll('[data-testid="availability-room"]')
+    expect(items).toHaveLength(2)
+    expect(items[0].text()).toContain('3F-301')
+    expect(items[0].find('[data-testid="availability-status"]').text()).toBe('不可用')
+    const conflictSlots = items[0].findAll('[data-testid="conflict-slot"]')
+    expect(conflictSlots).toHaveLength(1)
+    expect(conflictSlots[0].text()).toContain('09:30–10:00')
+
+    expect(items[1].text()).toContain('3F-302')
+    expect(items[1].find('[data-testid="availability-status"]').text()).toBe('可用')
+    expect(items[1].findAll('[data-testid="conflict-slot"]')).toHaveLength(0)
+
+    await wrapper.find('#min-capacity').setValue('')
+    wrapper.findComponent({ ref: 'startSelect' }).vm.$emit('update:value', '10:00')
+    wrapper.findComponent({ ref: 'endSelect' }).vm.$emit('update:value', '11:00')
+    await wrapper.find('[data-testid="query-availability"]').trigger('click')
+    await flushPromises()
+
+    const availabilityCalls = http.get.mock.calls.filter(
+      ([url]) => url === '/rooms/availability'
+    )
+    const lastParams = availabilityCalls[availabilityCalls.length - 1][1].params
+    expect(lastParams.start).toBe(`${today}T10:00:00`)
+    expect(lastParams.end).toBe(`${today}T11:00:00`)
+    expect(lastParams).not.toHaveProperty('minCapacity')
+  })
 })

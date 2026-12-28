@@ -194,6 +194,128 @@ class BookingApiTest {
                 .andExpect(jsonPath("$.rooms[1].room.id").value(twelve));
     }
 
+    @Test
+    void reportsOverlappingConfirmedBookingAsConflict() throws Exception {
+        long conflicted = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long free = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        insertBooking(conflicted, "王芳", "周会", 6,
+                "2026-12-29T09:30:00", "2026-12-29T10:30:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(2)))
+                .andExpect(jsonPath("$.rooms[0].room.id").value(conflicted))
+                .andExpect(jsonPath("$.rooms[0].available").value(false))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(1)))
+                .andExpect(jsonPath("$.rooms[0].conflicts[0].startTime").value("2026-12-29T09:30:00"))
+                .andExpect(jsonPath("$.rooms[0].conflicts[0].endTime").value("2026-12-29T10:30:00"))
+                .andExpect(jsonPath("$.rooms[1].room.id").value(free))
+                .andExpect(jsonPath("$.rooms[1].available").value(true))
+                .andExpect(jsonPath("$.rooms[1].conflicts", hasSize(0)));
+    }
+
+    @Test
+    void ignoresCancelledBookingsWhenCheckingAvailability() throws Exception {
+        long room = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(room, "王芳", "周会", 6,
+                "2026-12-29T09:00:00", "2026-12-29T10:00:00", "CANCELLED",
+                "2026-12-19T10:00:00", "2026-12-19T12:00:00");
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(1)))
+                .andExpect(jsonPath("$.rooms[0].available").value(true))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(0)));
+    }
+
+    @Test
+    void treatsBackToBackBookingsAsNoConflict() throws Exception {
+        long before = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long after = insertRoom("3F-302", 4, "3F 东侧", null, true);
+        insertBooking(before, "王芳", "早会", 4,
+                "2026-12-29T08:00:00", "2026-12-29T09:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(after, "李雷", "复盘", 2,
+                "2026-12-29T10:00:00", "2026-12-29T11:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(2)))
+                .andExpect(jsonPath("$.rooms[0].available").value(true))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(0)))
+                .andExpect(jsonPath("$.rooms[1].available").value(true))
+                .andExpect(jsonPath("$.rooms[1].conflicts", hasSize(0)));
+    }
+
+    @Test
+    void listsAllOverlappingConfirmedBookingsInStartOrder() throws Exception {
+        long room = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        insertBooking(room, "李雷", "十点半", 2,
+                "2026-12-29T10:30:00", "2026-12-29T11:30:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(room, "张伟", "八点半", 4,
+                "2026-12-29T08:30:00", "2026-12-29T09:30:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(room, "王芳", "九点半", 4,
+                "2026-12-29T09:30:00", "2026-12-29T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(room, "韩梅梅", "七点到八点", 2,
+                "2026-12-29T07:00:00", "2026-12-29T08:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(room, "韩梅梅", "十一点开始", 2,
+                "2026-12-29T11:00:00", "2026-12-29T12:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(room, "韩梅梅", "已取消的会", 2,
+                "2026-12-29T09:00:00", "2026-12-29T09:15:00", "CANCELLED",
+                "2026-12-19T10:00:00", "2026-12-19T11:00:00");
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T11:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms[0].available").value(false))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(3)))
+                .andExpect(jsonPath("$.rooms[0].conflicts[0].startTime").value("2026-12-29T08:30:00"))
+                .andExpect(jsonPath("$.rooms[0].conflicts[0].endTime").value("2026-12-29T09:30:00"))
+                .andExpect(jsonPath("$.rooms[0].conflicts[0].bookingId").doesNotExist())
+                .andExpect(jsonPath("$.rooms[0].conflicts[1].startTime").value("2026-12-29T09:30:00"))
+                .andExpect(jsonPath("$.rooms[0].conflicts[2].startTime").value("2026-12-29T10:30:00"));
+    }
+
+    @Test
+    void countsBookingCoveringWholeQueryAsConflictWithoutLeakingAcrossRoomsOrDates() throws Exception {
+        long target = insertRoom("3F-301", 8, "3F 东侧", null, true);
+        long covering = insertRoom("5F-501", 12, "5F 中庭", null, true);
+        insertBooking(covering, "王芳", "全天研讨", 10,
+                "2026-12-29T08:00:00", "2026-12-29T12:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+        insertBooking(target, "李雷", "次日的会", 2,
+                "2026-12-30T09:00:00", "2026-12-30T10:00:00", "CONFIRMED",
+                "2026-12-19T10:00:00", null);
+
+        mockMvc.perform(get("/api/rooms/availability")
+                        .param("start", "2026-12-29T09:00:00")
+                        .param("end", "2026-12-29T10:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rooms", hasSize(2)))
+                .andExpect(jsonPath("$.rooms[0].room.id").value(target))
+                .andExpect(jsonPath("$.rooms[0].available").value(true))
+                .andExpect(jsonPath("$.rooms[0].conflicts", hasSize(0)))
+                .andExpect(jsonPath("$.rooms[1].room.id").value(covering))
+                .andExpect(jsonPath("$.rooms[1].available").value(false))
+                .andExpect(jsonPath("$.rooms[1].conflicts", hasSize(1)))
+                .andExpect(jsonPath("$.rooms[1].conflicts[0].startTime").value("2026-12-29T08:00:00"))
+                .andExpect(jsonPath("$.rooms[1].conflicts[0].endTime").value("2026-12-29T12:00:00"));
+    }
+
     private long insertRoom(String name, int capacity, String location, String description, boolean active) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {

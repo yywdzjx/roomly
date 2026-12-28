@@ -3,13 +3,17 @@ package com.roomly.booking;
 import com.roomly.booking.dto.AvailabilityResponse;
 import com.roomly.booking.dto.BookingResponse;
 import com.roomly.booking.dto.RoomAvailabilityResponse;
+import com.roomly.booking.dto.TimeSlotResponse;
 import com.roomly.room.Room;
 import com.roomly.room.RoomNotFoundException;
 import com.roomly.room.RoomRepository;
 import com.roomly.room.dto.RoomResponse;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,11 +44,36 @@ public class BookingService {
     @Transactional(readOnly = true)
     public AvailabilityResponse availability(LocalDateTime start, LocalDateTime end, Integer minCapacity) {
         int minimum = minCapacity == null ? 1 : minCapacity;
-        List<RoomAvailabilityResponse> rooms = roomRepository
-                .findByActiveTrueAndCapacityGreaterThanEqualOrderByIdAsc(minimum)
-                .stream()
-                .map(room -> new RoomAvailabilityResponse(RoomResponse.from(room), true, List.of()))
+        List<Room> candidateRooms = roomRepository
+                .findByActiveTrueAndCapacityGreaterThanEqualOrderByIdAsc(minimum);
+        Map<Long, List<TimeSlotResponse>> conflictsByRoom = findConfirmedConflicts(candidateRooms, start, end);
+
+        List<RoomAvailabilityResponse> rooms = candidateRooms.stream()
+                .map(room -> {
+                    List<TimeSlotResponse> conflicts =
+                            conflictsByRoom.getOrDefault(room.getId(), List.of());
+                    return new RoomAvailabilityResponse(
+                            RoomResponse.from(room), conflicts.isEmpty(), conflicts);
+                })
                 .toList();
         return new AvailabilityResponse(start, end, rooms);
+    }
+
+    private Map<Long, List<TimeSlotResponse>> findConfirmedConflicts(
+            List<Room> rooms, LocalDateTime start, LocalDateTime end) {
+        if (rooms.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> roomIds = rooms.stream().map(Room::getId).toList();
+        return bookingRepository
+                .findOverlapping(roomIds, BookingStatus.CONFIRMED, start, end)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        Booking::getRoomId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(
+                                booking -> new TimeSlotResponse(
+                                        booking.getStartTime(), booking.getEndTime()),
+                                Collectors.toList())));
     }
 }

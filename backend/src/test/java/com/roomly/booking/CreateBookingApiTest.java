@@ -305,6 +305,30 @@ class CreateBookingApiTest {
         assertEquals(0, countBookings());
     }
 
+    @Test
+    void returnsNotFoundWhenRoomMissing() throws Exception {
+        postBooking(validPayload(999999L, "2026-12-29T09:00:00", "2026-12-29T10:00:00"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("ROOM_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("会议室不存在"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+        assertEquals(0, countBookings());
+    }
+
+    @Test
+    void rejectsInactiveRoom() throws Exception {
+        long roomId = insertRoom("5F-501", 12, "5F 中庭", null, false);
+
+        postBooking(validPayload(roomId, "2026-12-29T09:00:00", "2026-12-29T10:00:00"))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("ROOM_INACTIVE"))
+                .andExpect(jsonPath("$.detail").value("会议室已停用，无法预约"))
+                .andExpect(jsonPath("$.instance").value("/api/bookings"));
+        assertEquals(0, countBookings());
+    }
+
     private void assertFieldError(Map<String, Object> payload, String field, String message) throws Exception {
         postBooking(payload)
                 .andExpect(status().isBadRequest())

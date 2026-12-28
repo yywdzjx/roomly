@@ -87,6 +87,12 @@ public class BookingService {
     }
 
     private void validateBookingTime(LocalDateTime start, LocalDateTime end) {
+        if (!start.isBefore(end)) {
+            throw new InvalidBookingTimeException("开始时间必须早于结束时间");
+        }
+        if (!start.toLocalDate().equals(end.toLocalDate())) {
+            throw new InvalidBookingTimeException("开始与结束必须在同一自然日内");
+        }
         Duration duration = Duration.between(start, end);
         if (duration.compareTo(Duration.ofMinutes(BookingRules.MIN_DURATION_MINUTES)) < 0) {
             throw new InvalidBookingTimeException("预约时长不能少于 15 分钟");
@@ -99,6 +105,10 @@ public class BookingService {
         }
         if (!isOnGrid(end)) {
             throw new InvalidBookingTimeException("结束时间必须落在 15 分钟格点上");
+        }
+        if (start.toLocalTime().isBefore(BookingRules.OPENING_START)
+                || end.toLocalTime().isAfter(BookingRules.OPENING_END)) {
+            throw new InvalidBookingTimeException("预约时间必须在营业时段 08:00–20:00 内");
         }
     }
 

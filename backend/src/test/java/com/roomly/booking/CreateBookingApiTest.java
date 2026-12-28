@@ -153,6 +153,52 @@ class CreateBookingApiTest {
         assertEquals(0, countBookings());
     }
 
+    @Test
+    void rejectsStartNotBeforeEnd() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T10:00:00", "2026-12-29T10:00:00"),
+                "开始时间必须早于结束时间");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T10:00:00", "2026-12-29T09:00:00"),
+                "开始时间必须早于结束时间");
+        assertEquals(0, countBookings());
+    }
+
+    @Test
+    void rejectsCrossDayBookingRange() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T23:00:00", "2026-12-30T01:00:00"),
+                "开始与结束必须在同一自然日内");
+        assertEquals(0, countBookings());
+    }
+
+    @Test
+    void enforcesOpeningHoursIncludingEndAtTwentyAndWeekends() throws Exception {
+        long roomId = insertRoom("3F-301", 8, "3F 东侧", null, true);
+
+        postBooking(validPayload(roomId, "2026-12-29T08:00:00", "2026-12-29T09:00:00"))
+                .andExpect(status().isCreated());
+        postBooking(validPayload(roomId, "2026-12-29T19:00:00", "2026-12-29T20:00:00"))
+                .andExpect(status().isCreated());
+        postBooking(validPayload(roomId, "2027-01-02T09:00:00", "2027-01-02T10:00:00"))
+                .andExpect(status().isCreated());
+
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T07:45:00", "2026-12-29T08:30:00"),
+                "预约时间必须在营业时段 08:00–20:00 内");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T19:30:00", "2026-12-29T20:15:00"),
+                "预约时间必须在营业时段 08:00–20:00 内");
+        assertInvalidTime(
+                validPayload(roomId, "2026-12-29T20:00:00", "2026-12-29T21:00:00"),
+                "预约时间必须在营业时段 08:00–20:00 内");
+        assertEquals(3, countBookings());
+    }
+
     private void assertInvalidTime(Map<String, Object> payload, String detail) throws Exception {
         postBooking(payload)
                 .andExpect(status().isBadRequest())

@@ -17,14 +17,31 @@
 | GitHub CLI | `D:\application\JavaTool\gh\bin\gh.exe` |
 
 ```powershell
-# 启动本地 MySQL（开机后执行一次）
+# 1. 启动本地 MySQL（开机后执行一次）
 D:\application\mysql\start-mysql.cmd
 
-# 后端构建（显式使用 JDK 21）
+# 2. 数据库凭据（仅本机，勿提交）：D:\application\mysql\CREDENTIALS.txt 里的 app password
+$env:ROOMLY_DB_PASSWORD = "<app password>"
+
+# 3. 后端（JDK 21，项目自带 settings.xml 指向 D:/repository 与 Maven Central）
 $env:JAVA_HOME = "D:\application\JavaTool\jdk-21"
-D:\application\JavaTool\apache-maven-3.9.6\bin\mvn.cmd -f backend/pom.xml test
+D:\application\JavaTool\apache-maven-3.9.6\bin\mvn.cmd -s backend/settings.xml -f backend/pom.xml spring-boot:run
+# 健康检查: GET http://127.0.0.1:8080/api/health
+
+# 4. 前端（Node 22）
+cd frontend
+npm install
+npm run dev        # http://localhost:5173 ，/api 代理到 127.0.0.1:8080
+npm run test:unit -- --run
 ```
+
+数据库结构由 Flyway 管理（`backend/src/main/resources/db/migration/`），应用启动时自动迁移。
 
 ## 项目状态
 
-骨架搭建中（M0）。配置先于脚手架落地：issue tracker、triage 标签与领域文档布局见 `AGENTS.md` 与 `docs/agents/`。
+M0 骨架已就绪：
+
+- `backend/` — Spring Boot 3.5.16 + Java 21 + Data JPA + Flyway + MySQL 8.4，`/api/health` 可用，2 个测试通过
+- `frontend/` — Vite + Vue 3 + Ant Design Vue 4 + Vue Router + Pinia，首页展示后端健康状态，1 个 Vitest 用例通过
+- CI：`.github/workflows/ci.yml`（后端 `mvn test`、前端 Vitest + build）
+- 下一步：M1 最小闭环（会议室 CRUD、可用性查询、预约创建/取消），先走 `/grill-with-docs` 对齐需求

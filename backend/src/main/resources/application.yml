@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: roomly
+  datasource:
+    url: ${ROOMLY_DB_URL:jdbc:mysql://127.0.0.1:3306/roomly?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8}
+    username: ${ROOMLY_DB_USERNAME:roomly}
+    password: ${ROOMLY_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8080
